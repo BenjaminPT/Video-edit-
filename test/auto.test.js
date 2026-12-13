@@ -130,7 +130,8 @@ const covers = (m, t) => m.start <= t && m.end >= t;
     });
     const v = probeVideo(out);
     assert.deepStrictEqual([v.width, v.height, v.fps, v.pix], [1080, 1920, 30, 'yuv420p'], `шаблон ${id}: ${JSON.stringify(v)}`);
-    assert.strictEqual(res.notes.length, 0, `шаблон ${id}: ${res.notes}`);
+    // без drawtext в сборке ffmpeg шаблон «С заголовком» честно предупреждает, что заголовка нет
+    assert.strictEqual(res.notes.length, id === 'title' && !caps.drawtext ? 1 : 0, `шаблон ${id}: ${res.notes}`);
     const a = spawnSync(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', out], { encoding: 'utf8' });
     assert.strictEqual(a.stdout.trim(), 'aac', `шаблон ${id}: звук должен сохраниться`);
   }
