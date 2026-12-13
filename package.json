@@ -2,14 +2,14 @@
   "name": "video-edit",
   "productName": "Clipper",
   "version": "0.1.0",
-  "description": "Нарезка стримов на клипы: фиксированные куски 20/30/60 сек или лучшие моменты по звуку",
+  "description": "Нарезка стримов на клипы: лучшие моменты по звуку и картинке, вертикальные клипы по шаблонам с субтитрами и баннером",
   "main": "src/main/main.js",
   "author": "BenjaminPT",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/analyzer.test.js && node test/montage.test.js",
+    "test": "node test/analyzer.test.js && node test/montage.test.js && node test/auto.test.js",
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
     "dist:mac": "electron-builder --mac --publish never"
@@ -34,7 +34,11 @@
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
-      "node_modules/ffprobe-static/**"
+      "node_modules/ffprobe-static/**",
+      "src/assets/fonts/**"
+    ],
+    "extraResources": [
+      { "from": "resources-extra/whisper", "to": "whisper" }
     ],
     "win": {
       "target": [

@@ -364,4 +364,7 @@ function fixedSegments(duration, clipLen) {
   return out;
 }
 
-module.exports = { CRITERIA, computeProfile, findHighlights, rankCandidates, pickTop, fixedSegments, rollingMedian, buildAnalysisGraph };
+module.exports = {
+  CRITERIA, computeProfile, findHighlights, rankCandidates, pickTop, fixedSegments, rollingMedian, buildAnalysisGraph,
+  movingAverage, percentile, median,
+};

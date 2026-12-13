@@ -14,7 +14,7 @@ const el = {
   results: $('results'), resultsTitle: $('results-title'), resultsList: $('results-list'),
   criterionField: $('criterion-field'), criterion: $('criterion'), criterionHint: $('criterion-hint'),
   player: $('r-player'), extras: $('extras'), extrasList: $('extras-list'), extrasTitle: $('extras-title'),
-  openFolder: $('open-folder'), copyTimes: $('copy-times'),
+  openFolder: $('open-folder'), copyTimes: $('copy-times'), autoRun: $('auto-run'),
 };
 
 /**
@@ -107,6 +107,7 @@ function refresh() {
   const listening = mode !== 'fixed' && picked.some((i) => i.analysis === 'running' && i.audioStreams > 0);
   el.run.textContent = state.busy ? 'Отмена' : listening ? 'Слушаю звук…' : picked.length > 1 ? `Нарезать (${picked.length})` : 'Нарезать';
   el.run.disabled = !state.busy && (picked.length === 0 || !state.outDir || listening);
+  el.autoRun.disabled = state.busy || picked.length === 0 || !state.outDir;
 
   el.outChange.disabled = state.busy;
   el.urlGo.disabled = !state.outDir;
@@ -260,7 +261,10 @@ function addReady(data, existing) {
   });
   if (!existing) state.items.push(item);
   refresh();
-  startAnalysis(item);
+  // Когда звук прослушан, видео, пришедшее по ссылке с выбранным шаблоном, идёт в нарезку само.
+  startAnalysis(item).then(() => {
+    if (item.auto && find(item.id)) document.dispatchEvent(new CustomEvent('clipper:video-ready', { detail: item }));
+  });
   return item;
 }
 
@@ -366,6 +370,21 @@ async function downloadOne(item) {
   }
 }
 
+// Запускает загрузку ссылок. auto: настройки шаблона: тогда после скачивания и анализа видео нарежется само.
+function startDownloads(urls, auto) {
+  setStatus('');
+  el.urls.value = '';
+  for (const url of urls) {
+    const item = {
+      id: String(state.nextId++), url, name: url, phase: 'queued', label: 'В очереди', value: null,
+      selected: true, analysis: 'none', audioStreams: 1, duration: 0, downloaded: true, error: '', auto: auto || null,
+    };
+    state.items.push(item);
+    downloadOne(item);
+  }
+  refresh();
+}
+
 el.urlForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const urls = parseUrls(el.urls.value);
@@ -373,17 +392,9 @@ el.urlForm.addEventListener('submit', (e) => {
     setStatus(el.urls.value.trim() ? 'Нужны ссылки, которые начинаются с http:// или https://' : '', el.urls.value.trim() ? 'error' : '');
     return;
   }
-  setStatus('');
-  el.urls.value = '';
-  for (const url of urls) {
-    const item = {
-      id: String(state.nextId++), url, name: url, phase: 'queued', label: 'В очереди', value: null,
-      selected: true, analysis: 'none', audioStreams: 1, duration: 0, downloaded: true, error: '',
-    };
-    state.items.push(item);
-    downloadOne(item);
-  }
-  refresh();
+  // Перед скачиванием спрашиваем шаблон: окно возвращает настройки или «только скачать».
+  if (window.autoFlow) window.autoFlow.open({ mode: 'links', urls, onStart: startDownloads });
+  else startDownloads(urls, null);
 });
 
 // ---- Нарезка ----

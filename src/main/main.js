@@ -10,6 +10,11 @@ const tools = require('./tools');
 const { runBatch, cutExtra, probeMedia, analyzeVideo } = require('./pipeline');
 const { downloadInto } = require('./downloader');
 const montage = require('./montage');
+const { runAuto } = require('./autoclips');
+const render = require('./render');
+const stt = require('./transcribe');
+const { detectBanner } = require('./banner');
+const { createStore } = require('./store');
 const { pathToFileURL } = require('url');
 
 let win = null;
@@ -20,6 +25,8 @@ const cutSources = new Set();
 let extraJob = null;
 let montageJob = null; // идущий экспорт монтажа
 let previewJob = null; // последний запрос кадра: новый отменяет старый
+let autoPreviewJob = null; // предпросмотр шаблона: новый запрос отменяет старый
+let store = null; // настройки в папке данных приложения (создаётся, когда приложение готово)
 
 // Загрузки и анализ идут по номеру видео, их можно отменять по одной.
 const tasks = new Map();
@@ -267,6 +274,116 @@ handle('job:run', async ({ videos, options }) => {
   }
 });
 
+// ---- Автонарезка по шаблонам ----
+
+const PREF_KEYS = new Set(['auto']);
+
+handle('prefs:get', async (key) => {
+  if (!PREF_KEYS.has(key)) throw new Error('Неизвестная настройка');
+  return store.get(key) || null;
+});
+
+handle('prefs:set', async ({ key, value }) => {
+  if (!PREF_KEYS.has(key)) throw new Error('Неизвестная настройка');
+  store.set(key, value);
+  return true;
+});
+
+function whisperWhere() {
+  return { resourcesPath: process.resourcesPath, userDataDir: app.getPath('userData') };
+}
+
+// Что умеет эта копия приложения: от этого зависят субтитры, заголовок и баннер.
+handle('auto:caps', async () => {
+  const caps = await render.probeRenderCaps({ job: new Job(), ffmpegPath: tools.ffmpegPath() });
+  return {
+    ass: caps.ass, drawtext: caps.drawtext, chromakey: caps.chromakey, hw: caps.hwEncoder || null,
+    whisper: Boolean(stt.findWhisper(whisperWhere())),
+    models: stt.MODELS,
+  };
+});
+
+// Как убирать фон у баннера: берётся готовая прозрачность или цвет по углам первого кадра.
+handle('auto:banner', async (file) => {
+  requireFile(file);
+  const caps = await render.probeRenderCaps({ job: new Job(), ffmpegPath: tools.ffmpegPath() });
+  const info = await detectBanner({ job: new Job(), ffmpegPath: tools.ffmpegPath(), ffprobePath: tools.ffprobePath(), file, caps });
+  return { ...info, file, name: path.basename(file) };
+});
+
+handle('auto:preview', async ({ file, settings, at }) => {
+  requireFile(file);
+  if (autoPreviewJob) autoPreviewJob.cancel();
+  const job = new Job();
+  autoPreviewJob = job;
+  try {
+    return await render.previewShort({ job, ffmpegPath: tools.ffmpegPath(), ffprobePath: tools.ffprobePath(), input: file, settings, at });
+  } finally {
+    if (autoPreviewJob === job) autoPreviewJob = null;
+  }
+});
+
+// Готовит распознавание речи: находит whisper-cli, при необходимости скачивает модель.
+// Если что-то не так, вернёт причину: клипы тогда делаются без субтитров.
+async function prepareTranscriber(job, captions) {
+  if (!captions) return { transcribe: null, note: '' };
+  const whisperPath = stt.findWhisper(whisperWhere());
+  if (!whisperPath) {
+    return { transcribe: null, note: 'Субтитры не добавлены: в этой копии приложения нет движка распознавания речи (whisper-cli).' };
+  }
+  let modelPath;
+  try {
+    send('job:progress', { stage: 'model', value: null, label: 'Готовлю модель речи' });
+    modelPath = await stt.ensureModel({
+      userDataDir: app.getPath('userData'),
+      quality: captions.quality,
+      onProgress: (value) => send('job:progress', { stage: 'model', value, label: 'Скачиваю модель речи (один раз)' }),
+    });
+  } catch (err) {
+    job.throwIfCancelled();
+    return { transcribe: null, note: `Субтитры не добавлены: ${err.message}` };
+  }
+  const tmpDir = fs.mkdtempSync(path.join(app.getPath('temp'), 'clipper-stt-'));
+  job.onCancel(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  return {
+    transcribe: (req) => stt.transcribeSegment({ job, ffmpegPath: tools.ffmpegPath(), whisperPath, modelPath, tmpDir, ...req }),
+    cleanup: () => fs.rmSync(tmpDir, { recursive: true, force: true }),
+  };
+}
+
+handle('auto:run', async ({ videos, options }) => {
+  if (runJob) throw new Error('Нарезка уже идёт, дождись конца или нажми «Отмена»');
+  if (!Array.isArray(videos) || videos.length === 0) throw new Error('Не выбрано видео');
+  videos.forEach((v) => requireFile(v && v.file));
+  if (options && options.banner && options.banner.file) requireFile(options.banner.file);
+
+  const job = new Job();
+  runJob = job;
+  let stage = { cleanup() {} };
+  try {
+    const prepared = await prepareTranscriber(job, options && options.captions);
+    stage = prepared;
+    const result = await runAuto({
+      job,
+      ffmpegPath: tools.ffmpegPath(),
+      ffprobePath: tools.ffprobePath(),
+      videos: videos.map((v) => ({ id: v.id, input: v.file, analysis: cachedAnalysis(v.file) })),
+      options,
+      transcribe: prepared.transcribe,
+      captionsNote: prepared.note,
+      onProgress: (p) => send('job:progress', p),
+    });
+    result.analyses.forEach((info, i) => storeAnalysis(videos[i].file, info));
+    const { analyses, ...rest } = result;
+    if (rest.folder) resultFolders.add(rest.folder);
+    rest.clips = rest.clips.map((c) => ({ ...c, url: pathToFileURL(c.file).href }));
+    return rest;
+  } finally {
+    stage.cleanup && stage.cleanup();
+    if (runJob === job) runJob = null;
+  }
+});
+
 // Вырезает один из «других моментов» в папку готового топа.
 handle('clip:cut-extra', async ({ folder, extra, fast }) => {
   if (!resultFolders.has(folder)) throw new Error('Сначала сделай нарезку');
@@ -301,7 +418,7 @@ const MEDIA_FILTERS = {
   video: [{ name: 'Видео', extensions: ['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'ts', 'm4v', 'wmv'] }],
   audio: [{ name: 'Музыка', extensions: ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus'] }],
   background: [
-    { name: 'Картинка или видео', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'mp4', 'mov', 'webm', 'mkv'] },
+    { name: 'Картинка или видео', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'mp4', 'mov', 'webm', 'mkv'] },
   ],
 };
 
@@ -377,6 +494,7 @@ handle('shell:show', async (target) => {
 });
 
 app.whenReady().then(() => {
+  store = createStore(app.getPath('userData'));
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -388,6 +506,7 @@ app.on('window-all-closed', () => {
   if (montageJob) montageJob.cancel();
   if (extraJob) extraJob.cancel();
   if (previewJob) previewJob.cancel();
+  if (autoPreviewJob) autoPreviewJob.cancel();
   for (const job of tasks.values()) job.cancel();
   if (process.platform !== 'darwin') app.quit();
 });

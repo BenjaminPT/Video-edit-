@@ -37,11 +37,15 @@ class Job {
   }
 
   // Запускает процесс до конца. onStdout / onStderr получают Buffer.
-  run(cmd, args, { onStdout, onStderr, env } = {}) {
+  // cwd: рабочая папка процесса (нужна, чтобы давать ffmpeg короткие относительные пути без двоеточий).
+  run(cmd, args, { onStdout, onStderr, env, cwd } = {}) {
     return new Promise((resolve, reject) => {
       let child;
       try {
-        child = this.spawn(cmd, args, env ? { env: { ...process.env, ...env } } : {});
+        const opts = {};
+        if (env) opts.env = { ...process.env, ...env };
+        if (cwd) opts.cwd = cwd;
+        child = this.spawn(cmd, args, opts);
       } catch (err) {
         reject(err);
         return;

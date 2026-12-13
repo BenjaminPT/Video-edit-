@@ -17,12 +17,18 @@ jobs:
         include:
           - os: windows-latest
             script: dist:win
+            whisper_bin: bin/Release/whisper-cli.exe
+            whisper_flags: -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           # ffmpeg-static качает бинарник под архитектуру раннера,
           # поэтому каждая архитектура Mac собирается на своём раннере.
           - os: macos-latest
             script: dist:mac
+            whisper_bin: bin/whisper-cli
+            whisper_flags: -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
           - os: macos-15-intel
             script: dist:mac
+            whisper_bin: bin/whisper-cli
+            whisper_flags: -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +37,21 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm test
+      # Субтитры: распознавание речи делает whisper.cpp. Готовых сборок для Mac у проекта нет,
+      # поэтому собираем свою (статически, без привязки к процессору раннера) и кладём в приложение.
+      # Если сборка не удалась, приложение всё равно собирается, просто без субтитров.
+      - name: Собрать whisper.cpp
+        shell: bash
+        continue-on-error: true
+        run: |
+          git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/whisper" \
+            || git clone --depth 1 https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/whisper"
+          cd "$RUNNER_TEMP/whisper"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF ${{ matrix.whisper_flags }}
+          cmake --build build --config Release -j --target whisper-cli
+          mkdir -p "$GITHUB_WORKSPACE/resources-extra/whisper"
+          cp "build/${{ matrix.whisper_bin }}" "$GITHUB_WORKSPACE/resources-extra/whisper/"
+          ls -la "$GITHUB_WORKSPACE/resources-extra/whisper"
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false

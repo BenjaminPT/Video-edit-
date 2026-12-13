@@ -105,6 +105,7 @@
     </section>
 
     <button id="run" class="btn primary" type="button" disabled>Нарезать</button>
+    <button id="auto-run" class="btn secondary" type="button" disabled>Вертикальные клипы по шаблону</button>
 
     <div id="progress" class="progress" hidden>
       <div class="progress-top">
@@ -303,7 +304,134 @@
     </div>
   </main>
 
+  <dialog id="auto-dialog" class="dialog" aria-labelledby="auto-title">
+    <div class="dialog-body">
+      <header>
+        <h2 id="auto-title">Нарезка по шаблону</h2>
+        <p id="auto-sub" class="hint"></p>
+      </header>
+
+      <fieldset class="field">
+        <legend>Шаблон монтажа</legend>
+        <div id="tpl-grid" class="tpl-grid" role="radiogroup" aria-label="Шаблон монтажа"></div>
+        <p id="tpl-hint" class="hint"></p>
+      </fieldset>
+
+      <fieldset id="tpl-crop" class="field" hidden>
+        <legend>Какую часть кадра оставить</legend>
+        <div class="seg n3">
+          <span class="thumb" aria-hidden="true"></span>
+          <label><input type="radio" name="a-focus" value="0"><span>Левую</span></label>
+          <label><input type="radio" name="a-focus" value="0.5" checked><span>Центр</span></label>
+          <label><input type="radio" name="a-focus" value="1"><span>Правую</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset id="tpl-cam" class="field" hidden>
+        <legend>Где в кадре стрима камера</legend>
+        <div class="seg n4">
+          <span class="thumb" aria-hidden="true"></span>
+          <label><input type="radio" name="a-corner" value="tl"><span>Слева сверху</span></label>
+          <label><input type="radio" name="a-corner" value="tr"><span>Справа сверху</span></label>
+          <label><input type="radio" name="a-corner" value="bl"><span>Слева снизу</span></label>
+          <label><input type="radio" name="a-corner" value="br" checked><span>Справа снизу</span></label>
+        </div>
+        <div id="cam-sliders" class="sliders"></div>
+      </fieldset>
+
+      <fieldset id="tpl-title" class="field" hidden>
+        <legend>Заголовок над кадром</legend>
+        <input id="a-title" class="text-in" type="text" maxlength="60" placeholder="Например: Смотри до конца">
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>Субтитры снизу</legend>
+        <select id="a-cap" aria-label="Стиль субтитров"></select>
+        <div id="cap-box" class="chroma" hidden>
+          <div class="render-grid">
+            <label class="sel-field"><span class="field-label">Язык речи</span>
+              <select id="a-lang">
+                <option value="ru">Русский</option>
+                <option value="en">Английский</option>
+                <option value="auto">Определять сам</option>
+              </select>
+            </label>
+            <label class="sel-field"><span class="field-label">Точность</span>
+              <select id="a-capq">
+                <option value="fast">Быстро (меньше модель)</option>
+                <option value="accurate">Точнее (дольше)</option>
+              </select>
+            </label>
+          </div>
+          <p id="cap-hint" class="hint"></p>
+        </div>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>Баннер сверху</legend>
+        <div class="folder"><span id="bn-name" class="folder-path">Не выбран</span><button id="bn-pick" class="btn ghost" type="button">Выбрать</button><button id="bn-clear" class="btn ghost" type="button" hidden>Убрать</button></div>
+        <div id="bn-box" class="chroma" hidden>
+          <p id="bn-info" class="hint"></p>
+          <div id="bn-sliders" class="sliders"></div>
+          <div class="seg n2">
+            <span class="thumb" aria-hidden="true"></span>
+            <label><input type="radio" name="a-when" value="start" checked><span>В начале клипа</span></label>
+            <label><input type="radio" name="a-when" value="peak"><span>На самом ярком моменте</span></label>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>Клипы</legend>
+        <div id="cnt-sliders" class="sliders"></div>
+        <span class="field-label">Длина клипа</span>
+        <div class="seg n4">
+          <span class="thumb" aria-hidden="true"></span>
+          <label><input type="radio" name="a-len" value="20"><span>20 с</span></label>
+          <label><input type="radio" name="a-len" value="30" checked><span>30 с</span></label>
+          <label><input type="radio" name="a-len" value="45"><span>45 с</span></label>
+          <label><input type="radio" name="a-len" value="60"><span>60 с</span></label>
+        </div>
+        <label class="check a-check"><input id="a-visual" type="checkbox" checked><span><span class="check-title">Искать моменты и по картинке</span><span class="hint">Кроме голоса учитывается движение на экране. Анализ дольше на несколько минут, зато находит и тихий экшен</span></span></label>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend>Качество</legend>
+        <span class="field-label">Кадров в секунду</span>
+        <div class="seg n3">
+          <span class="thumb" aria-hidden="true"></span>
+          <label><input type="radio" name="a-fps" value="auto" checked><span>Как в видео</span></label>
+          <label><input type="radio" name="a-fps" value="30"><span>30</span></label>
+          <label><input type="radio" name="a-fps" value="60"><span>60</span></label>
+        </div>
+        <span class="field-label">Качество и скорость</span>
+        <div class="seg n3">
+          <span class="thumb" aria-hidden="true"></span>
+          <label><input type="radio" name="a-q" value="max"><span>Максимум</span></label>
+          <label><input type="radio" name="a-q" value="good" checked><span>Хорошее</span></label>
+          <label><input type="radio" name="a-q" value="fast"><span>Быстро</span></label>
+        </div>
+        <p id="q-hint" class="hint"></p>
+      </fieldset>
+
+      <div class="frame-box">
+        <button id="a-preview" class="btn secondary" type="button">Показать кадр с этим шаблоном</button>
+        <p id="a-preview-hint" class="hint" hidden></p>
+        <img id="a-frame" class="a-frame" alt="Кадр в выбранном шаблоне" hidden>
+      </div>
+
+      <p id="a-error" class="status error" role="alert"></p>
+
+      <div class="dialog-actions">
+        <button id="a-cancel" class="btn ghost" type="button">Отмена</button>
+        <button id="a-only" class="btn ghost" type="button" hidden>Только скачать</button>
+        <button id="a-go" class="btn primary" type="button">Начать</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="app.js"></script>
   <script src="montage.js"></script>
+  <script src="auto.js"></script>
 </body>
 </html>
